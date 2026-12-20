@@ -516,7 +516,7 @@ def test_event_timezone_comparison() -> None:
     assert dt1.astimezone(datetime.UTC) == dt2.astimezone(datetime.UTC)
 
     assert event1.intersects(event2)
-    assert not event1.includes(event2)
+    assert event1.includes(event2)
 
 
 def test_event_timezone_comparison_timetone_not_used() -> None:
