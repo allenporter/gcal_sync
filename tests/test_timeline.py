@@ -621,6 +621,7 @@ def test_invalid_rrule_until_spurious_date() -> None:
     )
     timeline = calendar_timeline([event])
     assert [(e.start.value, e.end.value) for e in islice(timeline, 6)] == [
+        (datetime.date(2023, 8, 2), datetime.date(2023, 8, 3)),
         (datetime.date(2023, 8, 18), datetime.date(2023, 8, 19)),
         (datetime.date(2023, 9, 15), datetime.date(2023, 9, 16)),
         (datetime.date(2023, 10, 13), datetime.date(2023, 10, 14)),
