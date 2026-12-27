@@ -197,7 +197,7 @@ wheels = [
 
 [[package]]
 name = "gcal-sync"
-version = "9.2.2"
+version = "9.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -214,16 +214,15 @@ requires-dist = [
 
 [[package]]
 name = "ical"
-version = "15.0.0"
+version = "16.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
-    { name = "python-dateutil" },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/64/955d99c434b18f1cb6b1525d8850fc00ebb787162ea75f28be3da0f8d082/ical-15.0.0.tar.gz", hash = "sha256:715097d445c2acce2b313be65d9d66e41a885e35869e788c2d6cb5c732fa744a", size = 296956, upload-time = "2026-12-26T19:33:32.323Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cf/d4/fc00033053e327608f438114093b3a445e20d460cde8a88235f000f8fd66/ical-16.0.0.tar.gz", hash = "sha256:f209f0f9315cbc13254788c48921bc1578327741786eade5ed9d7afe1bcb7eb1", size = 296109, upload-time = "2026-12-27T10:02:21.726Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/15/9c/b6dca46390df36e91edf99c2f422014d85d5b68b70b0898cade33ab1080b/ical-15.0.0-py3-none-any.whl", hash = "sha256:4eeac9b215cab318d089e4f4ab9744aa9ae414698c23afa0fb15b564ad8112f7", size = 188198, upload-time = "2026-12-26T19:33:31.013Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/a4/6735a3c55c4d30f47b42d8647e7c169ddfdedbb65c4f10151201954195ae/ical-16.0.0-py3-none-any.whl", hash = "sha256:802f48ea6fec3739ab79982822b5df2eb4e4e8846c61843a7ae243515e0d079c", size = 192298, upload-time = "2026-12-27T10:02:20.352Z" },
 ]
 
 [[package]]
@@ -462,27 +461,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/30/a6/9f9f380dbb301f67023bf8f707aaa75daadf84f7152d95c410fd7e81d994/pydantic_core-2.46.4-cp314-cp314t-win32.whl", hash = "sha256:e846ae7835bf0703ae43f534ab79a867146dadd59dc9ca5c8b53d5c8f7c9ef02", size = 1955575, upload-time = "2026-05-06T13:38:51.116Z" },
     { url = "https://files.pythonhosted.org/packages/40/1f/f1eb9eb350e795d1af8586289746f5c5677d16043040d63710e22abc43c9/pydantic_core-2.46.4-cp314-cp314t-win_amd64.whl", hash = "sha256:2108ba5c1c1eca18030634489dc544844144ee36357f2f9f780b93e7ddbb44b5", size = 2051624, upload-time = "2026-05-06T13:38:21.672Z" },
     { url = "https://files.pythonhosted.org/packages/f6/d2/42dd53d0a85c27606f316d3aa5d2869c4e8470a5ed6dec30e4a1abe19192/pydantic_core-2.46.4-cp314-cp314t-win_arm64.whl", hash = "sha256:4fcbe087dbc2068af7eda3aa87634eba216dbda64d1ae73c8684b621d33f6596", size = 2017325, upload-time = "2026-05-06T13:40:52.723Z" },
-]
-
-[[package]]
-name = "python-dateutil"
-version = "2.9.0.post0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "six" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/66/c0/0c8b6ad9f17a802ee498c46e004a0eb49bc148f2fd230864601a86dcf6db/python-dateutil-2.9.0.post0.tar.gz", hash = "sha256:37dd54208da7e1cd875388217d5e00ebd4179249f90fb72437e91a35459a0ad3", size = 342432, upload-time = "2024-03-01T18:36:20.211Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl", hash = "sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427", size = 229892, upload-time = "2024-03-01T18:36:18.57Z" },
-]
-
-[[package]]
-name = "six"
-version = "1.17.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
 ]
 
 [[package]]
