@@ -20,14 +20,12 @@ from ical.exceptions import CalendarParseError
 from ical.iter import RulesetIterable
 from ical.recurrence import Recurrences
 from ical.timespan import Timespan
-from ical.types.data_types import serialize_field
 from ical.types.recur import Frequency, Recur
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     ValidationError,
-    field_serializer,
     model_validator,
 )
 
@@ -632,8 +630,6 @@ class Recurrence(ComponentModel):
         return [prop.ics() for prop in self.__encode_component_root__().properties]
 
     model_config = ConfigDict(validate_assignment=True, populate_by_name=True)
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 class ReminderMethod(str, Enum):
