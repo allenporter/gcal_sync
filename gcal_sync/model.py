@@ -15,7 +15,6 @@ from enum import Enum
 from functools import cache
 from typing import Any, Self
 
-from ical.component import ComponentModel
 from ical.exceptions import CalendarParseError
 from ical.iter import RulesetIterable
 from ical.recurrence import Recurrences
@@ -555,7 +554,7 @@ class SyntheticEventId:
         return self._dtstart
 
 
-class Recurrence(ComponentModel):
+class Recurrence(BaseModel):
     """A pydantic model that captures the objects in a Google Calendar recurrence."""
 
     rrule: list[Recur] = Field(default_factory=list)
@@ -627,7 +626,12 @@ class Recurrence(ComponentModel):
 
     def as_recurrence(self) -> list[str]:
         """Serialize the recurrence rule as an API string."""
-        return [prop.ics() for prop in self.__encode_component_root__().properties]
+        rdate: list[Any] = self.rdate
+        return Recurrences(
+            rrule=self.rrule,
+            rdate=rdate,
+            exdate=self.exdate,
+        ).ics()
 
     model_config = ConfigDict(validate_assignment=True, populate_by_name=True)
 

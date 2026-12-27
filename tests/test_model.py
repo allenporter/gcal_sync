@@ -1189,7 +1189,7 @@ def test_reminders() -> None:
 
 
 def test_recurrence_serialization() -> None:
-    """Test Recurrence serialization inherits ComponentModel field serializer."""
+    """Test Recurrence parsing and ICS serialization round-trip."""
     recurrence_lines = [
         "RRULE:FREQ=WEEKLY;UNTIL=20220419T150000Z",
         "RDATE:20220420T150000Z",
@@ -1197,23 +1197,3 @@ def test_recurrence_serialization() -> None:
     ]
     recur = Recurrence.from_recurrence(recurrence_lines)
     assert recur.as_recurrence() == recurrence_lines
-    assert recur.model_dump(mode="json", exclude_none=True, context={"ics": True}) == {
-        "rrule": [
-            {
-                "freq": "WEEKLY",
-                "until": "20220419T150000Z",
-                "interval": 1,
-                "by_weekday": [],
-                "by_month_day": [],
-                "by_month": [],
-                "by_setpos": [],
-                "by_hour": [],
-                "by_minute": [],
-                "by_second": [],
-                "by_year_day": [],
-                "by_week_no": [],
-            }
-        ],
-        "rdate": ["20220420T150000Z"],
-        "exdate": ["20220426T150000Z"],
-    }
