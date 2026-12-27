@@ -25,6 +25,7 @@ from gcal_sync.model import (
     EventStatusEnum,
     EventTypeEnum,
     LabelProperties,
+    Recurrence,
     ReminderMethod,
     ReminderOverride,
     ResponseStatus,
@@ -1185,3 +1186,34 @@ def test_reminders() -> None:
             minutes=3,
         ),
     ]
+
+
+def test_recurrence_serialization() -> None:
+    """Test Recurrence serialization inherits ComponentModel field serializer."""
+    recurrence_lines = [
+        "RRULE:FREQ=WEEKLY;UNTIL=20220419T150000Z",
+        "RDATE:20220420T150000Z",
+        "EXDATE:20220426T150000Z",
+    ]
+    recur = Recurrence.from_recurrence(recurrence_lines)
+    assert recur.as_recurrence() == recurrence_lines
+    assert recur.model_dump(mode="json", exclude_none=True, context={"ics": True}) == {
+        "rrule": [
+            {
+                "freq": "WEEKLY",
+                "until": "20220419T150000Z",
+                "interval": 1,
+                "by_weekday": [],
+                "by_month_day": [],
+                "by_month": [],
+                "by_setpos": [],
+                "by_hour": [],
+                "by_minute": [],
+                "by_second": [],
+                "by_year_day": [],
+                "by_week_no": [],
+            }
+        ],
+        "rdate": ["20220420T150000Z"],
+        "exdate": ["20220426T150000Z"],
+    }
