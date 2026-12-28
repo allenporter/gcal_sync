@@ -10,16 +10,9 @@ from itertools import islice
 
 import pytest
 from freezegun import freeze_time
-from ical.types.recur import Frequency, Recur
 
 from gcal_sync.model import DateOrDatetime, Event, SyntheticEventId
-from gcal_sync.timeline import (
-    RecurringSeries,
-    Timeline,
-    TimelineItem,
-    calendar_timeline,
-    recurring_timeline,
-)
+from gcal_sync.timeline import Timeline, calendar_timeline
 
 
 @pytest.fixture(name="timeline")
@@ -1238,31 +1231,29 @@ def test_modified_recurrence_different_offset() -> None:
 
 
 def test_recurring_dst_fallback_fold1() -> None:
-    """Test fold=1 fall-back recurring start keeps positive elapsed Timespan."""
+    """Test fold=1 fall-back recurring event keeps positive elapsed Timespan."""
     tz = zoneinfo.ZoneInfo("America/Los_Angeles")
-    dtstart = datetime.datetime(2022, 11, 6, 1, 15, tzinfo=tz, fold=1)
-
-    def make_item(
-        start: datetime.datetime, end: datetime.datetime
-    ) -> tuple[datetime.datetime, datetime.datetime]:
-        return (start, end)
-
-    timeline = recurring_timeline(
-        [
-            RecurringSeries(
-                dtstart=dtstart,
-                duration=datetime.timedelta(minutes=30),
-                recur=Recur(freq=Frequency.DAILY, count=2),
-                factory=make_item,
-            )
-        ],
-        tzinfo=tz,
+    event = Event.model_validate(
+        {
+            "id": "fold1-event",
+            "summary": "Fall-back fold=1",
+            "start": {
+                "dateTime": "2022-11-06T01:15:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "end": {
+                "dateTime": "2022-11-06T01:45:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"],
+        }
     )
+    timeline = calendar_timeline([event], tzinfo=tz)
     # 01:30 PST (fold=1) is 09:30 UTC, inside [01:15 PST, 01:45 PST].
     active = list(
         timeline.at_instant(datetime.datetime(2022, 11, 6, 1, 30, tzinfo=tz, fold=1))
     )
-    assert active == [
+    assert [(e.start.value, e.end.value) for e in active] == [
         (
             datetime.datetime(2022, 11, 6, 1, 15, tzinfo=tz, fold=1),
             datetime.datetime(2022, 11, 6, 1, 45, tzinfo=tz, fold=1),
@@ -1270,46 +1261,55 @@ def test_recurring_dst_fallback_fold1() -> None:
     ]
 
 
-def test_timeline_builder_edge_cases() -> None:
-    """Test empty, generator, negative-duration, and non-UTC UNTIL inputs."""
+def test_recurring_dst_crossing_master() -> None:
+    """Test recurring masters crossing spring-forward and fall-back keep elapsed duration."""
     tz = zoneinfo.ZoneInfo("America/Los_Angeles")
-    assert list(recurring_timeline(tzinfo=tz)) == []
+    spring_forward = Event.model_validate(
+        {
+            "id": "spring-forward",
+            "summary": "Spring forward",
+            "start": {
+                "dateTime": "2022-03-13T01:00:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "end": {
+                "dateTime": "2022-03-13T03:00:00-07:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"],
+        }
+    )
+    fall_back = Event.model_validate(
+        {
+            "id": "fall-back",
+            "summary": "Fall back",
+            "start": {
+                "dateTime": "2022-11-06T00:30:00-07:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "end": {
+                "dateTime": "2022-11-06T02:30:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"],
+        }
+    )
+    spring_events = list(calendar_timeline([spring_forward], tzinfo=tz))
+    assert (spring_events[0].start.value, spring_events[0].end.value) == (
+        datetime.datetime(2022, 3, 13, 1, 0, tzinfo=tz),
+        datetime.datetime(2022, 3, 13, 3, 0, tzinfo=tz),
+    )
+    assert (spring_events[1].start.value, spring_events[1].end.value) == (
+        datetime.datetime(2022, 3, 14, 1, 0, tzinfo=tz),
+        datetime.datetime(2022, 3, 14, 2, 0, tzinfo=tz),
+    )
 
-    series_gen = (
-        s
-        for s in [
-            RecurringSeries(
-                dtstart=datetime.datetime(2025, 1, 1, 10, 0, tzinfo=tz),
-                duration=datetime.timedelta(hours=-1),
-                recur=Recur(freq=Frequency.DAILY, count=2),
-                factory=lambda s, e: ("skipped", s),
-            ),
-            RecurringSeries(
-                dtstart=datetime.datetime(2025, 1, 1, 10, 0, tzinfo=tz),
-                duration=datetime.timedelta(hours=1),
-                recur=Recur(
-                    freq=Frequency.DAILY,
-                    until=datetime.datetime(2025, 1, 2, 12, 0, tzinfo=tz),
-                ),
-                factory=lambda s, e: ("recurring", s),
-            ),
-        ]
+    fall_events = list(calendar_timeline([fall_back], tzinfo=tz))
+    assert (fall_events[0].start.value, fall_events[0].end.value) == (
+        datetime.datetime(2022, 11, 6, 0, 30, tzinfo=tz),
+        datetime.datetime(2022, 11, 6, 2, 30, tzinfo=tz),
     )
-    items_gen = (
-        i
-        for i in [
-            TimelineItem(
-                datetime.datetime(2025, 1, 1, 15, 0, tzinfo=tz),
-                datetime.datetime(2025, 1, 1, 16, 0, tzinfo=tz),
-                ("single", datetime.datetime(2025, 1, 1, 15, 0, tzinfo=tz)),
-            )
-        ]
+    assert (fall_events[1].start.value, fall_events[1].end.value) == (
+        datetime.datetime(2022, 11, 7, 0, 30, tzinfo=tz),
+        datetime.datetime(2022, 11, 7, 3, 30, tzinfo=tz),
     )
-    timeline = recurring_timeline(series_gen, items=items_gen, tzinfo=tz)
-    expected = [
-        ("recurring", datetime.datetime(2025, 1, 1, 10, 0, tzinfo=tz)),
-        ("single", datetime.datetime(2025, 1, 1, 15, 0, tzinfo=tz)),
-        ("recurring", datetime.datetime(2025, 1, 2, 10, 0, tzinfo=tz)),
-    ]
-    assert list(timeline) == expected
-    assert list(timeline) == expected  # repeatable iteration

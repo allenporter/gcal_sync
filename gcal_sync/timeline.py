@@ -64,19 +64,6 @@ class RecurringSeries[T, DateT: datetime.date = _DateValue]:
     rdates: Sequence[_DateValue] = ()
 
 
-def _normalize_rrule(rule: Recur) -> Recur:
-    """Normalize timezone-aware non-UTC UNTIL values to UTC per RFC 5545 §3.3.10."""
-    if isinstance(rule.until, datetime.datetime) and rule.until.utcoffset():
-        try:
-            until_utc = rule.until.astimezone(datetime.UTC)
-        except OverflowError as err:
-            raise ValueError(
-                f"UNTIL value out of range when converted to UTC: {rule.until}"
-            ) from err
-        return rule.model_copy(update={"until": until_utc})
-    return rule
-
-
 def _make_series_adapter[T, DateT: datetime.date](
     series: RecurringSeries[T, DateT],
     tzinfo: datetime.tzinfo | None,
@@ -127,10 +114,7 @@ def _build_timeline_iterable[T](
     for entry in series:
         if entry.duration < datetime.timedelta(0):
             continue
-        raw_rules = (
-            [entry.recur] if isinstance(entry.recur, Recur) else list(entry.recur)
-        )
-        rrules = [_normalize_rrule(rule) for rule in raw_rules]
+        rrules = [entry.recur] if isinstance(entry.recur, Recur) else list(entry.recur)
         rdate: list[Any] = list(entry.rdates)
         recur_iter = Recurrences.model_construct(
             rrule=rrules,
@@ -150,19 +134,6 @@ def _build_timeline_iterable[T](
     if len(iters) == 1:
         return iters[0]
     return MergedIterable(iters)
-
-
-def recurring_timeline[T](
-    series: Iterable[RecurringSeries[T, Any]] = (),
-    *,
-    items: Iterable[TimelineItem[T]] = (),
-    tzinfo: datetime.tzinfo | None = None,
-) -> SortableItemTimeline[T]:
-    """Build a timeline from recurring series and optional standalone items."""
-    return SortableItemTimeline(
-        _build_timeline_iterable(series, items=items, tzinfo=tzinfo),
-        tzinfo,
-    )
 
 
 class Timeline(SortableItemTimeline[Event]):

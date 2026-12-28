@@ -775,7 +775,16 @@ class Event(CalendarBaseModel):
     @property
     def computed_duration(self) -> datetime.timedelta:
         """Return the event duration."""
-        return self.end.value - self.start.value
+        start = self.start.value
+        end = self.end.value
+        if (
+            isinstance(start, datetime.datetime)
+            and isinstance(end, datetime.datetime)
+            and start.tzinfo is not None
+            and end.tzinfo is not None
+        ):
+            return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
+        return end - start
 
     @property
     def rrule(self) -> Iterable[datetime.date | datetime.datetime]:
@@ -837,7 +846,7 @@ class Event(CalendarBaseModel):
         if (
             (dtstart := self.start)
             and (dtend := self.end)
-            and (dtend.value - dtstart.value) <= datetime.timedelta(seconds=0)
+            and self.computed_duration <= datetime.timedelta(seconds=0)
         ):
             if dtstart.date and dtend.date:
                 dtend.date = dtstart.date + datetime.timedelta(days=1)
