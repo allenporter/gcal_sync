@@ -208,7 +208,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.8.1" },
-    { name = "ical", specifier = ">=14.5.0" },
+    { name = "ical", specifier = ">=14.4.0" },
     { name = "pydantic", specifier = ">=2.10.4" },
 ]
 
