@@ -15,7 +15,15 @@ if command -v uv >/dev/null 2>&1; then
     uv sync --all-extras
     uv pip install -r requirements_dev.txt
   fi
+  if [ "${1:-}" = "--fix" ]; then
+    uv run ruff check --fix --quiet .
+    uv run ruff format --quiet .
+  fi
   uv run pre-commit run --all-files
 else
+  if [ "${1:-}" = "--fix" ]; then
+    ruff check --fix --quiet .
+    ruff format --quiet .
+  fi
   pre-commit run --all-files
 fi
