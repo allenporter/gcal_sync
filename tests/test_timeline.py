@@ -564,8 +564,10 @@ def test_invalid_rrule_until_date() -> None:
         }
     )
     timeline = calendar_timeline([event])
+    assert isinstance(timeline, Timeline)
     tzinfo = datetime.timezone(datetime.timedelta(hours=-7))
-    assert [(e.start.value, e.end.value) for e in islice(timeline, 3)] == [
+    all_events = list(timeline)
+    assert [(e.start.value, e.end.value) for e in all_events[:3]] == [
         (
             datetime.datetime(2020, 7, 6, 18, 0, tzinfo=tzinfo),
             datetime.datetime(2020, 7, 6, 22, 0, tzinfo=tzinfo),
@@ -579,6 +581,9 @@ def test_invalid_rrule_until_date() -> None:
             datetime.datetime(2020, 7, 8, 22, 0, tzinfo=tzinfo),
         ),
     ]
+    assert all_events[-1].start.value == datetime.datetime(
+        2020, 9, 15, 18, 0, tzinfo=tzinfo
+    )
 
 
 def test_invalid_rrule_until_local_datetime() -> None:
@@ -1083,3 +1088,228 @@ def test_yearly_bymonthday_rrule() -> None:
         "2023-09-07",
         "2024-09-07",
     ]
+
+
+def test_all_day_recurring_non_utc_tzinfo() -> None:
+    """Test all-day recurring event respects the timeline's non-UTC timezone."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    event = Event.model_validate(
+        {
+            "id": "all-day-tz",
+            "summary": "All Day",
+            "start": {"date": "2022-08-01"},
+            "end": {"date": "2022-08-02"},
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=3"],
+        }
+    )
+    timeline = calendar_timeline([event], tzinfo=tz)
+    # 2022-08-01 23:00 PDT is 2022-08-02 06:00 UTC: still Aug 1 in Los Angeles.
+    active = list(timeline.at_instant(datetime.datetime(2022, 8, 1, 23, 0, tzinfo=tz)))
+    assert [e.start.value for e in active] == [datetime.date(2022, 8, 1)]
+
+
+def test_in_progress_recurring_event_seeking() -> None:
+    """Test duration-aware seeking does not drop in-progress recurring events."""
+    event = Event.model_validate(
+        {
+            "id": "long-recurring",
+            "summary": "Multi-hour",
+            "start": {"dateTime": "2022-01-01T10:00:00Z"},
+            "end": {"dateTime": "2022-01-01T16:00:00Z"},
+            "recurrence": ["RRULE:FREQ=DAILY"],
+        }
+    )
+    timeline = calendar_timeline([event], tzinfo=datetime.UTC)
+    # Mid-occurrence far after dtstart so SeekableIterable fast-forwards.
+    instant = datetime.datetime(2025, 6, 15, 13, 0, tzinfo=datetime.UTC)
+    active = list(timeline.at_instant(instant))
+    assert len(active) == 1
+    assert active[0].start.value == datetime.datetime(
+        2025, 6, 15, 10, 0, tzinfo=datetime.UTC
+    )
+    first_after = next(timeline.active_after(instant))
+    assert first_after.start.value == datetime.datetime(
+        2025, 6, 15, 10, 0, tzinfo=datetime.UTC
+    )
+
+
+def test_rdate_only_and_multi_rrule_series() -> None:
+    """Test RDATE-only and multi-RRULE recurring events."""
+    rdate_only = Event.model_validate(
+        {
+            "id": "rdate-only",
+            "summary": "RDATE only",
+            "start": {"date": "2022-08-01"},
+            "end": {"date": "2022-08-02"},
+            "recurrence": ["RDATE;VALUE=DATE:20220805,20220810"],
+        }
+    )
+    multi_rrule = Event.model_validate(
+        {
+            "id": "multi-rrule",
+            "summary": "Multi RRULE",
+            "start": {"date": "2022-08-01"},
+            "end": {"date": "2022-08-02"},
+            "recurrence": [
+                "RRULE:FREQ=DAILY;COUNT=2",
+                "RRULE:FREQ=WEEKLY;COUNT=2",
+            ],
+        }
+    )
+    assert [e.start.value for e in calendar_timeline([rdate_only])] == [
+        datetime.date(2022, 8, 1),
+        datetime.date(2022, 8, 5),
+        datetime.date(2022, 8, 10),
+    ]
+    assert [e.start.value for e in calendar_timeline([multi_rrule])] == [
+        datetime.date(2022, 8, 1),
+        datetime.date(2022, 8, 2),
+        datetime.date(2022, 8, 8),
+    ]
+
+
+def test_modified_recurrence_different_offset() -> None:
+    """Test override with UTC originalStartTime excludes local-tz master occurrence."""
+    events = [
+        Event.model_validate(
+            {
+                "id": "event-id",
+                "summary": "Master",
+                "start": {
+                    "dateTime": "2022-06-26T16:00:00-07:00",
+                    "timeZone": "America/Los_Angeles",
+                },
+                "end": {
+                    "dateTime": "2022-06-26T17:00:00-07:00",
+                    "timeZone": "America/Los_Angeles",
+                },
+                "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=3"],
+            }
+        ),
+        Event.model_validate(
+            {
+                "id": "event-id_20220703T230000Z",
+                "summary": "Moved",
+                "start": {
+                    "dateTime": "2022-07-03T14:00:00-07:00",
+                    "timeZone": "America/Los_Angeles",
+                },
+                "end": {
+                    "dateTime": "2022-07-03T15:00:00-07:00",
+                    "timeZone": "America/Los_Angeles",
+                },
+                "recurringEventId": "event-id",
+                "originalStartTime": {
+                    "dateTime": "2022-07-03T23:00:00Z",
+                },
+            }
+        ),
+    ]
+    timeline = calendar_timeline(
+        events, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+    )
+    assert [(e.summary, e.start.value) for e in timeline] == [
+        (
+            "Master",
+            datetime.datetime(
+                2022, 6, 26, 16, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+            ),
+        ),
+        (
+            "Moved",
+            datetime.datetime(
+                2022, 7, 3, 14, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+            ),
+        ),
+        (
+            "Master",
+            datetime.datetime(
+                2022, 7, 10, 16, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+            ),
+        ),
+    ]
+
+
+def test_recurring_dst_fallback_fold1() -> None:
+    """Test fold=1 fall-back recurring event keeps positive elapsed Timespan."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    event = Event.model_validate(
+        {
+            "id": "fold1-event",
+            "summary": "Fall-back fold=1",
+            "start": {
+                "dateTime": "2022-11-06T01:15:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "end": {
+                "dateTime": "2022-11-06T01:45:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"],
+        }
+    )
+    timeline = calendar_timeline([event], tzinfo=tz)
+    # 01:30 PST (fold=1) is 09:30 UTC, inside [01:15 PST, 01:45 PST].
+    active = list(
+        timeline.at_instant(datetime.datetime(2022, 11, 6, 1, 30, tzinfo=tz, fold=1))
+    )
+    assert [(e.start.value, e.end.value) for e in active] == [
+        (
+            datetime.datetime(2022, 11, 6, 1, 15, tzinfo=tz, fold=1),
+            datetime.datetime(2022, 11, 6, 1, 45, tzinfo=tz, fold=1),
+        )
+    ]
+
+
+def test_recurring_dst_crossing_master() -> None:
+    """Test recurring masters crossing spring-forward and fall-back keep elapsed duration."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    spring_forward = Event.model_validate(
+        {
+            "id": "spring-forward",
+            "summary": "Spring forward",
+            "start": {
+                "dateTime": "2022-03-13T01:00:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "end": {
+                "dateTime": "2022-03-13T03:00:00-07:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"],
+        }
+    )
+    fall_back = Event.model_validate(
+        {
+            "id": "fall-back",
+            "summary": "Fall back",
+            "start": {
+                "dateTime": "2022-11-06T00:30:00-07:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "end": {
+                "dateTime": "2022-11-06T02:30:00-08:00",
+                "timeZone": "America/Los_Angeles",
+            },
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"],
+        }
+    )
+    spring_events = list(calendar_timeline([spring_forward], tzinfo=tz))
+    assert (spring_events[0].start.value, spring_events[0].end.value) == (
+        datetime.datetime(2022, 3, 13, 1, 0, tzinfo=tz),
+        datetime.datetime(2022, 3, 13, 3, 0, tzinfo=tz),
+    )
+    assert (spring_events[1].start.value, spring_events[1].end.value) == (
+        datetime.datetime(2022, 3, 14, 1, 0, tzinfo=tz),
+        datetime.datetime(2022, 3, 14, 2, 0, tzinfo=tz),
+    )
+
+    fall_events = list(calendar_timeline([fall_back], tzinfo=tz))
+    assert (fall_events[0].start.value, fall_events[0].end.value) == (
+        datetime.datetime(2022, 11, 6, 0, 30, tzinfo=tz),
+        datetime.datetime(2022, 11, 6, 2, 30, tzinfo=tz),
+    )
+    assert (fall_events[1].start.value, fall_events[1].end.value) == (
+        datetime.datetime(2022, 11, 7, 0, 30, tzinfo=tz),
+        datetime.datetime(2022, 11, 7, 3, 30, tzinfo=tz),
+    )

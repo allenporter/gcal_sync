@@ -16,7 +16,6 @@ from functools import cache
 from typing import Any, Self
 
 from ical.exceptions import CalendarParseError
-from ical.iter import RulesetIterable
 from ical.recurrence import Recurrences
 from ical.timespan import Timespan
 from ical.types.recur import Frequency, Recur
@@ -617,12 +616,11 @@ class Recurrence(BaseModel):
     ) -> Iterable[datetime.date | datetime.datetime]:
         """Return the set of recurrences as a rrule that emits start times."""
         rdate: list[Any] = self.rdate
-        return RulesetIterable(
-            dtstart,
-            [rule.as_rrule(dtstart) for rule in self.rrule],
-            rdate,
-            self.exdate,
-        )
+        return Recurrences.model_construct(
+            rrule=self.rrule,
+            rdate=rdate,
+            exdate=self.exdate,
+        ).as_rrule(dtstart)
 
     def as_recurrence(self) -> list[str]:
         """Serialize the recurrence rule as an API string."""
@@ -777,7 +775,16 @@ class Event(CalendarBaseModel):
     @property
     def computed_duration(self) -> datetime.timedelta:
         """Return the event duration."""
-        return self.end.value - self.start.value
+        start = self.start.value
+        end = self.end.value
+        if (
+            isinstance(start, datetime.datetime)
+            and isinstance(end, datetime.datetime)
+            and start.tzinfo is not None
+            and end.tzinfo is not None
+        ):
+            return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
+        return end - start
 
     @property
     def rrule(self) -> Iterable[datetime.date | datetime.datetime]:
@@ -839,7 +846,7 @@ class Event(CalendarBaseModel):
         if (
             (dtstart := self.start)
             and (dtend := self.end)
-            and (dtend.value - dtstart.value) <= datetime.timedelta(seconds=0)
+            and self.computed_duration <= datetime.timedelta(seconds=0)
         ):
             if dtstart.date and dtend.date:
                 dtend.date = dtstart.date + datetime.timedelta(days=1)
@@ -869,7 +876,33 @@ class Event(CalendarBaseModel):
     def _adjust_rrule(cls, rule: Recur, dtstart: DateOrDatetime) -> Recur:
         """Apply fixes to the rrule."""
         if rule.until:
-            rule.until = cls._adjust_recurrence_date(rule.until, dtstart)
+            dtstart_value = dtstart.value
+            if isinstance(dtstart_value, datetime.datetime) and not isinstance(
+                rule.until, datetime.datetime
+            ):
+                # RFC 5545 §3.3.10 requires UNTIL to match DTSTART's value type.
+                # Interpret a DATE UNTIL on a DATE-TIME event as end-of-day in
+                # DTSTART's timezone so occurrences on the UNTIL day are kept.
+                until: datetime.date | datetime.datetime = datetime.datetime.combine(
+                    rule.until,
+                    datetime.time(23, 59, 59),
+                    tzinfo=dtstart_value.tzinfo,
+                )
+            else:
+                until = cls._adjust_recurrence_date(rule.until, dtstart)
+                if (
+                    isinstance(dtstart_value, datetime.datetime)
+                    and dtstart_value.tzinfo is not None
+                    and isinstance(until, datetime.datetime)
+                    and until.tzinfo is None
+                ):
+                    until = until.replace(tzinfo=dtstart_value.tzinfo)
+            if isinstance(until, datetime.datetime) and until.tzinfo is not None:
+                try:
+                    until = until.astimezone(datetime.UTC)
+                except OverflowError:
+                    until = datetime.datetime.max.replace(tzinfo=datetime.UTC)
+            rule.until = until
         if rule.freq == Frequency.YEARLY and rule.by_month_day and not rule.by_month:
             # A FREQ=YEARLY;BYMONTHDAY=N rule is ambiguous and expanded
             # differently by google calendar vs dateutil.rrule. Add a
@@ -883,20 +916,21 @@ class Event(CalendarBaseModel):
         cls, date_value: datetime.datetime | datetime.date, dtstart: DateOrDatetime
     ) -> datetime.datetime | datetime.date:
         """Apply fixes to the recurrence rule date."""
-        if dtstart.date_time:
+        dtstart_value = dtstart.value
+        if isinstance(dtstart_value, datetime.datetime):
             if not isinstance(date_value, datetime.datetime):
                 # Convert a date to a datetime
                 return datetime.datetime.fromordinal(date_value.toordinal()).replace(
-                    tzinfo=dtstart.date_time.tzinfo
+                    tzinfo=dtstart_value.tzinfo
                 )
             if (
-                dtstart.date_time.tzinfo is None
+                dtstart_value.tzinfo is None
                 and isinstance(date_value, datetime.datetime)
                 and date_value.tzinfo is not None
             ):
                 # Date should be floating
                 return date_value.replace(tzinfo=None)
-        elif dtstart.date and isinstance(date_value, datetime.datetime):
+        elif isinstance(date_value, datetime.datetime):
             # UNTIL is a DATE-TIME but must be a DATE
             return date_value.date()
         return date_value
