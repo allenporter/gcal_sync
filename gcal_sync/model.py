@@ -890,6 +890,13 @@ class Event(CalendarBaseModel):
                 )
             else:
                 until = cls._adjust_recurrence_date(rule.until, dtstart)
+                if (
+                    isinstance(dtstart_value, datetime.datetime)
+                    and dtstart_value.tzinfo is not None
+                    and isinstance(until, datetime.datetime)
+                    and until.tzinfo is None
+                ):
+                    until = until.replace(tzinfo=dtstart_value.tzinfo)
             if isinstance(until, datetime.datetime) and until.tzinfo is not None:
                 try:
                     until = until.astimezone(datetime.UTC)

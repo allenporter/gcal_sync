@@ -8,10 +8,8 @@ like returning all events happening today or after a specific date.
 from __future__ import annotations
 
 import datetime
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
-from functools import partial
-from typing import Any, Self
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from ical.iter import (
     LazySortableItem,
@@ -24,8 +22,6 @@ from ical.iter import (
 )
 from ical.recurrence import Recurrences
 from ical.timespan import Timespan
-from ical.types.duration import add_duration
-from ical.types.recur import Recur
 
 from .model import (
     DateOrDatetime,
@@ -40,127 +36,31 @@ __all__ = ["Timeline"]
 type _DateValue = datetime.date | datetime.datetime
 
 
-# Prototype of the proposed generic recurring timeline API for ical.timeline
-# (https://github.com/allenporter/ical/issues/1132). Once available in ical,
-# replace these definitions with imports from ical.timeline.
-@dataclass(frozen=True, slots=True)
-class TimelineItem[T]:
-    """A single non-recurring domain item for timeline construction."""
-
-    start: _DateValue
-    end: _DateValue
-    item: T
-
-
-@dataclass(frozen=True, slots=True)
-class RecurringSeries[T, DateT: datetime.date = _DateValue]:
-    """A recurring series of domain items for timeline construction."""
-
-    dtstart: DateT
-    duration: datetime.timedelta
-    recur: Recur | Sequence[Recur]
-    factory: Callable[[DateT, DateT], T]
-    exdates: Sequence[_DateValue] = ()
-    rdates: Sequence[_DateValue] = ()
-
-
-def _make_series_adapter[T, DateT: datetime.date](
-    series: RecurringSeries[T, DateT],
-    tzinfo: datetime.tzinfo | None,
-) -> Callable[[_DateValue], SortableItem[Timespan, T]]:
-    """Create a lazy SortableItem adapter for occurrences of a RecurringSeries."""
-    duration = series.duration
-    factory: Callable[[Any, Any], T] = series.factory
-
-    def adapt(dtstart: _DateValue) -> SortableItem[Timespan, T]:
-        is_floating_dt = (
-            isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is None
-        )
-        ts_end = add_duration(dtstart, duration, tzinfo)
-        dtend: _DateValue = (
-            ts_end.replace(tzinfo=None)
-            if is_floating_dt and isinstance(ts_end, datetime.datetime)
-            else ts_end
-        )
-        return LazySortableItem(
-            Timespan.of(dtstart, ts_end, tzinfo),
-            lambda: factory(dtstart, dtend),
-        )
-
-    return adapt
-
-
-def _build_timeline_iterable[T](
-    series: Iterable[RecurringSeries[T, Any]] = (),
-    *,
-    items: Iterable[TimelineItem[T]] = (),
-    tzinfo: datetime.tzinfo | None = None,
-) -> Iterable[SortableItem[Timespan, T]]:
-    """Build the merged, seekable sortable-item iterable for a timeline."""
-    iters: list[Iterable[SortableItem[Timespan, T]]] = []
-
-    standalone_list = list(items)
-    if standalone_list:
-
-        def sortable_items() -> Iterable[SortableItem[Timespan, T]]:
-            for entry in standalone_list:
-                yield SortableItemValue(
-                    Timespan.of(entry.start, entry.end, tzinfo),
-                    entry.item,
-                )
-
-        iters.append(SortedItemIterable(sortable_items, tzinfo))
-
-    for entry in series:
-        if entry.duration < datetime.timedelta(0):
-            continue
-        rrules = [entry.recur] if isinstance(entry.recur, Recur) else list(entry.recur)
-        rdate: list[Any] = list(entry.rdates)
-        recur_iter = Recurrences.model_construct(
-            rrule=rrules,
-            rdate=rdate,
-            exdate=list(entry.exdates),
-        ).as_rrule(entry.dtstart)
-        iters.append(
-            RecurIterable(
-                _make_series_adapter(entry, tzinfo),
-                recur_iter,
-                duration=entry.duration,
-            )
-        )
-
-    if not iters:
-        return SortedItemIterable.from_sorted([], tzinfo)
-    if len(iters) == 1:
-        return iters[0]
-    return MergedIterable(iters)
-
-
 class Timeline(SortableItemTimeline[Event]):
     """A set of events on a calendar.
 
     A timeline is created by the local sync API and not instantiated directly.
     """
 
-    @classmethod
-    def from_recurrences(
-        cls,
-        series: Iterable[RecurringSeries[Event, Any]] = (),
-        *,
-        items: Iterable[TimelineItem[Event]] = (),
+    def __init__(
+        self,
+        iterable: Iterable[SortableItem[Timespan, Event]],
         tzinfo: datetime.tzinfo | None = None,
-    ) -> Self:
-        """Build a timeline from recurring series and optional standalone items."""
-        return cls(
-            _build_timeline_iterable(series, items=items, tzinfo=tzinfo),
-            tzinfo,
-        )
+    ) -> None:
+        super().__init__(iterable, tzinfo)
+
+
+def _add_duration(dtstart: _DateValue, duration: datetime.timedelta) -> _DateValue:
+    """Add duration to dtstart using elapsed UTC time for aware datetimes."""
+    if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is not None:
+        return (dtstart.astimezone(datetime.UTC) + duration).astimezone(dtstart.tzinfo)
+    return dtstart + duration
 
 
 def _make_recurring_event(
     event: Event,
-    dtstart: datetime.date | datetime.datetime,
-    dtend: datetime.date | datetime.datetime,
+    dtstart: _DateValue,
+    dtend: _DateValue,
 ) -> Event:
     """Create a synthetic Event instance for a single recurrence occurrence."""
     if not event.id:
@@ -178,13 +78,30 @@ def _make_recurring_event(
     )
 
 
+def _make_recur_adapter(
+    event: Event,
+    duration: datetime.timedelta,
+    tzinfo: datetime.tzinfo | None,
+) -> Callable[[_DateValue], SortableItem[Timespan, Event]]:
+    """Create a lazy SortableItem adapter for occurrences of a recurring Event."""
+
+    def adapt(dtstart: _DateValue) -> SortableItem[Timespan, Event]:
+        dtend = _add_duration(dtstart, duration)
+        return LazySortableItem(
+            Timespan.of(dtstart, dtend, tzinfo),
+            lambda: _make_recurring_event(event, dtstart, dtend),
+        )
+
+    return adapt
+
+
 def calendar_timeline(
     events: list[Event], tzinfo: datetime.tzinfo = datetime.UTC
 ) -> Timeline:
     """Create a timeline for events on a calendar, including recurrence."""
-    items: list[TimelineItem[Event]] = []
+    normal_events: list[Event] = []
     recurring: list[tuple[Event, Recurrence]] = []
-    recurring_skip: dict[str, set[datetime.date | datetime.datetime]] = {}
+    recurring_skip: dict[str, set[_DateValue]] = {}
     for event in events:
         if event.recurring_event_id and event.original_start_time:
             # The API returned a one-off instance of a recurring event. Keep track
@@ -199,21 +116,40 @@ def calendar_timeline(
         if event.recurrence and (recur := event.recur):
             recurring.append((event, recur))
         else:
-            items.append(TimelineItem(event.start.value, event.end.value, event))
+            normal_events.append(event)
 
-    series: list[RecurringSeries[Event]] = []
+    iters: list[Iterable[SortableItem[Timespan, Event]]] = []
+    if normal_events:
+
+        def sortable_items() -> Iterable[SortableItem[Timespan, Event]]:
+            for event in normal_events:
+                yield SortableItemValue(
+                    Timespan.of(event.start.value, event.end.value, tzinfo),
+                    event,
+                )
+
+        iters.append(SortedItemIterable(sortable_items, tzinfo))
+
     for event, recur in recurring:
         skip = recurring_skip.get(event.id or "")
         exdates = list(dict.fromkeys((*recur.exdate, *(skip or ()))))
-        series.append(
-            RecurringSeries(
-                dtstart=event.start.value,
-                duration=event.computed_duration,
-                recur=recur.rrule,
-                factory=partial(_make_recurring_event, event),
-                exdates=exdates,
-                rdates=recur.rdate,
+        rdate: list[Any] = list(recur.rdate)
+        recur_iter = Recurrences.model_construct(
+            rrule=recur.rrule,
+            rdate=rdate,
+            exdate=exdates,
+        ).as_rrule(event.start.value)
+        duration = event.computed_duration
+        iters.append(
+            RecurIterable(
+                _make_recur_adapter(event, duration, tzinfo),
+                recur_iter,
+                duration=duration,
             )
         )
 
-    return Timeline.from_recurrences(series, items=items, tzinfo=tzinfo)
+    if not iters:
+        return Timeline(SortedItemIterable.from_sorted([], tzinfo), tzinfo)
+    if len(iters) == 1:
+        return Timeline(iters[0], tzinfo)
+    return Timeline(MergedIterable(iters), tzinfo)
